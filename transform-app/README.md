@@ -1,19 +1,18 @@
-# Transform — personal transformation tracker (Android)
+# Ascend — personal transformation tracker (Android)
 
-Install: copy `release/Transform-1.0.apk` to your phone, open it, allow "install unknown apps" for your file manager/browser.
+**Install:** `release/Ascend-2.0.apk` (Android 8+). It updates v1 ("Transform") in place and keeps your data — same package and signing key.
 
-All data lives in one JSON file in the app's private storage. The app has **no internet permission** and is excluded from cloud backup. Use *Plan → Your data → Export* to save a backup file before changing phones.
+Glass/aurora UI with light and dark themes, an offline coach, Indian high-protein recipes, a private progress-photo vault, and an optional Claude-powered AI coach that can read your face/body photos and propose plan changes you apply in one tap.
 
-## Screens
-- **Today** – week strip, 5 daily habits, the day's dumbbell workout (tap set bubbles to tick; rest timer starts automatically, ±15 s / skip, vibrates when done; swap the workout for the day), nutrition rings, morning/night skin care, water glasses, sleep.
-- **Meals** – log meals against 2,150 kcal / 125 g protein, quick-add templates.
-- **Progress** – perfect-day + per-habit streaks, 17-week consistency heatmap, weekly check-in (weight, waist, 3 lifts) with animated charts.
-- **Money** – ₹4.5 L emergency fund at ₹15,000/month (progress, ETA), monthly target, deposits; spending log with budget and category breakdown.
-- **Plan** – edit everything: profile, targets, weekly schedule, workouts/exercises (sets, reps, rest, notes, order), skin-care steps, quick meals, check-in lifts, money targets, categories, theme (System/Light/Dark), backup export/import.
+- **Today** – greeting, segmented habit ring with the next action, coach insights carousel, dumbbell PPL workout with auto rest timer, nutrition, skin AM/PM, water, sleep, tip of the day.
+- **Fuel** – calorie/protein rings, "suggested for you now" recipes (fit your calories left, protein gap, time and diet), recipe library with detail view, meal log.
+- **Coach** – Insights (one-tap plan changes) + tips library · Ask AI (chat with your data; attach photos) · Photos (camera/gallery vault, before/after slider, "Analyse with AI").
+- **Progress** – streaks, consistency heatmap, weekly check-in (weight, waist, 3 lifts), charts.
+- **Wallet** – ₹4.5 L emergency fund at ₹15,000/month, spending log with budget and categories.
+- **You & your plan** (avatar on Today) – profile, goal, diet, targets, schedule, workouts, skin steps, quick meals, money, theme, AI settings, backup.
 
-Default programme: Push A / Pull A / Legs A / Push B / Pull B / Legs B, Monday–Saturday, Sunday rest (home dumbbells).
+**AI coach:** add your own Anthropic API key in Coach → Ask AI. Nothing is sent unless you send a message. See `docs/ARCHITECTURE.md`.
 
 ## Build
-Needs JDK 17+ and the Android SDK (platform 35). `./gradlew assembleRelease`.
-Release signing reads `keystore.properties` (not committed); without it the release is signed with the debug key.
-Tests: `./gradlew testDebugUnitTest` — logic tests plus Robolectric UI tests that drive the app and write screenshots to `screenshots/`.
+JDK 17+, Android SDK platform 35. `./gradlew assembleRelease` (signing from `keystore.properties`, not committed).
+Tests: `./gradlew testDebugUnitTest` — 22 tests incl. Robolectric UI tests that write `screenshots/`.

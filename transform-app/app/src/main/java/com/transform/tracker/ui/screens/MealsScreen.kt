@@ -17,6 +17,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.transform.tracker.AppViewModel
+import com.transform.tracker.coach.MealSlot
+import com.transform.tracker.coach.Recipe
+import com.transform.tracker.coach.Recipes
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.transform.tracker.data.*
 import com.transform.tracker.ui.components.*
 import com.transform.tracker.ui.theme.LocalAccents
@@ -45,8 +57,23 @@ fun ScreenTitle(title: String, trailing: @Composable (() -> Unit)? = null) {
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun MealsScreen(vm: AppViewModel) {
+fun FuelScreen(vm: AppViewModel) {
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler(enabled = open != null) { open = null }
+    SharedTransitionLayout {
+        AnimatedContent(open, label = "recipe", transitionSpec = { fadeIn(tween(350)) togetherWith fadeOut(tween(250)) }) { id ->
+            val r = id?.let { Recipes.byId(it) }
+            if (r == null) FuelList(vm, this@SharedTransitionLayout, this@AnimatedContent) { open = it.id }
+            else RecipeDetail(vm, r, this@SharedTransitionLayout, this@AnimatedContent) { open = null }
+        }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun FuelList(vm: AppViewModel, sts: SharedTransitionScope, avs: AnimatedVisibilityScope, onOpen: (Recipe) -> Unit) {
     val data by vm.data.collectAsStateWithLifecycle()
     val date by vm.date.collectAsStateWithLifecycle()
     val log = data.log(date)
@@ -55,61 +82,191 @@ fun MealsScreen(vm: AppViewModel) {
     val kcal = log.kcal()
     val protein = log.protein()
     var showSheet by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    val suggestions = remember(data, date) { Recipes.suggest(data, log, java.time.LocalTime.now()) }
 
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item { ScreenTitle("Meals") { DateNav(date, vm::selectDate) } }
-            item {
-                AppCard {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        RingProgress(kcal / p.kcalTarget.toFloat(), a.food, size = 190.dp, stroke = 16.dp)
-                        RingProgress(protein / p.proteinTarget.toFloat(), a.protein, size = 146.dp, stroke = 16.dp)
+    LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 130.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item { ScreenTitle("Fuel") { DateNav(date, vm::selectDate) } }
+        item {
+            AppCard(Modifier.staggerIn(0)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(contentAlignment = Alignment.Center) {
+                        RingProgress(kcal / p.kcalTarget.toFloat(), a.food, size = 150.dp, stroke = 14.dp)
+                        RingProgress(protein / p.proteinTarget.toFloat(), a.protein, size = 108.dp, stroke = 14.dp)
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            AnimatedNumberText("$kcal", MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
-                            Text("of ${p.kcalTarget} kcal", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            AnimatedNumberText("$kcal", MaterialTheme.typography.titleLarge)
+                            Text("kcal", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
                         val left = p.kcalTarget - kcal
-                        StatTile(if (left >= 0) "kcal left" else "kcal over", "${kotlin.math.abs(left)}", Modifier.weight(1f), color = a.food)
-                        StatTile("Protein", "${protein}g", Modifier.weight(1f), sub = "of ${p.proteinTarget} g", color = a.protein)
-                        StatTile("Protein left", "${maxOf(0, p.proteinTarget - protein)}g", Modifier.weight(1f))
+                        MacroLine("Calories", "$kcal / ${p.kcalTarget}", kcal / p.kcalTarget.toFloat(), a.food)
+                        Spacer(Modifier.height(10.dp))
+                        MacroLine("Protein", "$protein / ${p.proteinTarget} g", protein / p.proteinTarget.toFloat(), a.protein)
+                        Spacer(Modifier.height(10.dp))
+                        Text(if (left >= 0) "$left kcal · ${maxOf(0, p.proteinTarget - protein)} g protein left" else "${-left} kcal over today",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                Spacer(Modifier.height(14.dp))
+                GradientButton("Log a meal", { showSheet = true }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Add)
             }
-            item {
-                SectionTitle("Logged · ${log.meals.size} meal${if (log.meals.size == 1) "" else "s"}")
-            }
-            if (log.meals.isEmpty()) item { EmptyNote("Nothing logged for this day yet.") }
-            items(log.meals, key = { it.id }) { m ->
-                Box(Modifier.animateItem()) { MealRow(m, onDelete = { vm.removeMeal(date, m.id) }) }
-            }
-            item {
-                AppCard(title = "Protein tip", icon = Icons.Rounded.Bolt, accent = a.protein) {
-                    Text("Split ${p.proteinTarget} g across 4 meals — about ${p.proteinTarget / 4} g each. Eggs, chicken, paneer, soya chunks, curd and a whey scoop make it easy.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {
+            Column(Modifier.staggerIn(1)) {
+                SectionTitle("Suggested for you now")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(suggestions, key = { "s" + it.id }) { r ->
+                        with(sts) {
+                            RecipeCard(r, Modifier.width(220.dp).height(250.dp)
+                                .sharedBounds(rememberSharedContentState("card-${r.id}"), avs, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds),
+                                onClick = { onOpen(r) })
+                        }
+                    }
                 }
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = { showSheet = true },
-            icon = { Icon(Icons.Rounded.Add, null) },
-            text = { Text("Log meal") },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-        )
+        item {
+            SectionTitle("Logged · ${log.meals.size} meal${if (log.meals.size == 1) "" else "s"}")
+        }
+        if (log.meals.isEmpty()) item { EmptyNote("Nothing logged for this day yet.") }
+        items(log.meals, key = { it.id }) { m ->
+            Box(Modifier.animateItem()) { MealRow(m, onDelete = { vm.removeMeal(date, m.id) }) }
+        }
+        item {
+            SectionTitle("Recipe library")
+            val slots = listOf("All") + MealSlot.entries.map { it.label }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(slots.size) { i ->
+                    FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(slots[i]) })
+                }
+            }
+        }
+        val lib = Recipes.allowed(p.profile.diet).filter { filter == 0 || it.slot == MealSlot.entries[filter - 1] }
+        items(lib.chunked(2), key = { row -> "lib-" + filter + row.joinToString { it.id } }) { row ->
+            Row(Modifier.animateItem(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { r ->
+                    with(sts) {
+                        RecipeCard(r, Modifier.weight(1f).height(210.dp)
+                            .sharedBounds(rememberSharedContentState("card-${r.id}"), avs, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds),
+                            compact = true, onClick = { onOpen(r) })
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
     }
     if (showSheet) AddMealSheet(vm, date) { showSheet = false }
+}
+
+fun recipeBrush(r: Recipe, alpha: Float = 1f) = Brush.linearGradient(listOf(
+    Color.hsv(r.hue % 360f, 0.62f, 0.92f, alpha),
+    Color.hsv((r.hue + 38f) % 360f, 0.70f, 0.55f, alpha),
+))
+
+fun slotIcon(s: MealSlot) = when (s) {
+    MealSlot.BREAKFAST -> Icons.Rounded.FreeBreakfast
+    MealSlot.LUNCH -> Icons.Rounded.LunchDining
+    MealSlot.DINNER -> Icons.Rounded.DinnerDining
+    MealSlot.SNACK -> Icons.Rounded.Cookie
+}
+
+@Composable
+private fun RecipeCard(r: Recipe, modifier: Modifier, compact: Boolean = false, onClick: () -> Unit) {
+    Box(modifier.clip(MaterialTheme.shapes.large).background(recipeBrush(r)).bounceClick(onClick)) {
+        Icon(slotIcon(r.slot), null, tint = Color.White.copy(alpha = 0.22f),
+            modifier = Modifier.size(if (compact) 96.dp else 130.dp).align(Alignment.TopEnd).offset(x = 18.dp, y = (-10).dp))
+        Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
+            Text(r.slot.label.uppercase() + " · ${r.minutes} MIN", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
+            Text(r.name, style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 2)
+            if (!compact) Text(r.tagline, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MacroPill("${r.protein} g")
+                MacroPill("${r.kcal} kcal")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MacroPill(t: String) {
+    Box(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).padding(horizontal = 9.dp, vertical = 4.dp)) {
+        Text(t, style = MaterialTheme.typography.labelSmall, color = Color.White)
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun RecipeDetail(vm: AppViewModel, r: Recipe, sts: SharedTransitionScope, avs: AnimatedVisibilityScope, onBack: () -> Unit) {
+    val date by vm.date.collectAsStateWithLifecycle()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val a = LocalAccents.current
+    val done = remember { mutableStateListOf<Int>() }
+    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 130.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            with(sts) {
+                Box(Modifier.fillMaxWidth().height(260.dp)
+                    .sharedBounds(rememberSharedContentState("card-${r.id}"), avs, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds)
+                    .clip(MaterialTheme.shapes.extraLarge).background(recipeBrush(r))) {
+                    Icon(slotIcon(r.slot), null, tint = Color.White.copy(alpha = 0.2f), modifier = Modifier.size(190.dp).align(Alignment.TopEnd).offset(x = 30.dp, y = (-20).dp))
+                    Box(Modifier.padding(12.dp).size(42.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.25f)).bounceClick(onBack)
+                        .semantics { contentDescription = "Back" }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.ArrowBack, null, tint = Color.White)
+                    }
+                    Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
+                        Text(r.slot.label.uppercase() + " · ${r.minutes} MIN · " + when (r.diet) { "veg" -> "VEG"; "egg" -> "EGG"; else -> "NON-VEG" },
+                            style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
+                        Text(r.name, style = MaterialTheme.typography.headlineMedium, color = Color.White)
+                        Text(r.tagline, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
+                    }
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.staggerIn(1)) {
+                StatTile("Protein", "${r.protein} g", Modifier.weight(1f), color = a.protein)
+                StatTile("Calories", "${r.kcal}", Modifier.weight(1f), color = a.food)
+                StatTile("Carbs", "${r.carbs} g", Modifier.weight(1f))
+                StatTile("Fat", "${r.fat} g", Modifier.weight(1f))
+            }
+        }
+        item {
+            AppCard(Modifier.staggerIn(2), title = "Ingredients", icon = Icons.Rounded.ShoppingBasket, accent = a.food) {
+                r.ingredients.forEachIndexed { i, ing -> CheckRow(ing, i in done, a.food) { if (i in done) done.remove(i) else done.add(i) } }
+            }
+        }
+        item {
+            AppCard(Modifier.staggerIn(3), title = "Method", icon = Icons.Rounded.SoupKitchen, accent = a.workout) {
+                r.steps.forEachIndexed { i, st ->
+                    Row(Modifier.padding(vertical = 6.dp)) {
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(a.workout.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                            Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = a.workout)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(st, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        item {
+            GradientButton("Log this meal", {
+                vm.addMeal(date, r.name, r.kcal, r.protein)
+                android.widget.Toast.makeText(ctx, "Logged ${r.name}", android.widget.Toast.LENGTH_SHORT).show()
+                onBack()
+            }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Add)
+        }
+    }
 }
 
 @Composable
 private fun MealRow(m: Meal, onDelete: () -> Unit) {
     val a = LocalAccents.current
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+    GlassPanel(shape = MaterialTheme.shapes.medium) {
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(m.name, style = MaterialTheme.typography.titleSmall)

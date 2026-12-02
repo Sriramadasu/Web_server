@@ -32,7 +32,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
-fun PlanScreen(vm: AppViewModel) {
+fun PlanScreen(vm: AppViewModel, onClose: () -> Unit = {}) {
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     val epoch by vm.epoch.collectAsStateWithLifecycle()
     BackHandler(enabled = editing != null) { editing = null }
@@ -45,7 +45,7 @@ fun PlanScreen(vm: AppViewModel) {
         label = "plan"
     ) { id ->
         key(epoch) {
-            if (id == null) PlanList(vm, onEdit = { editing = it })
+            if (id == null) PlanList(vm, onEdit = { editing = it }, onClose = onClose)
             else WorkoutEditor(vm, id, onBack = { editing = null })
         }
     }
@@ -67,7 +67,7 @@ private fun PlanText(label: String, initial: String, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun PlanList(vm: AppViewModel, onEdit: (String) -> Unit) {
+private fun PlanList(vm: AppViewModel, onEdit: (String) -> Unit, onClose: () -> Unit) {
     val data by vm.data.collectAsStateWithLifecycle()
     val p = data.plan
     val a = LocalAccents.current
@@ -89,7 +89,7 @@ private fun PlanList(vm: AppViewModel, onEdit: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            ScreenTitle("Your plan")
+            ScreenTitle("You & your plan") { GlassIconButton(Icons.Rounded.Close, "Close", onClose) }
             Text("Everything here is yours to edit. Changes save instantly.", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -101,6 +101,18 @@ private fun PlanList(vm: AppViewModel, onEdit: (String) -> Unit) {
         }
         item {
             AppCard(title = "Profile", icon = Icons.Rounded.Person, accent = MaterialTheme.colorScheme.primary) {
+                PlanText("Name", p.profile.name, Modifier.fillMaxWidth()) { v -> vm.updatePlan { it.copy(profile = it.profile.copy(name = v)) } }
+                Spacer(Modifier.height(10.dp))
+                Text("Goal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                val goals = listOf("recomp", "lean_bulk", "cut")
+                Segmented(listOf("Recomp", "Lean bulk", "Cut"), goals.indexOf(p.profile.goal).coerceAtLeast(0), { i -> vm.updatePlan { it.copy(profile = it.profile.copy(goal = goals[i])) } })
+                Spacer(Modifier.height(10.dp))
+                Text("Diet", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                val diets = listOf("veg", "egg", "nonveg")
+                Segmented(listOf("Veg", "Egg", "Non-veg"), diets.indexOf(p.profile.diet).coerceAtLeast(0), { i -> vm.updatePlan { it.copy(profile = it.profile.copy(diet = diets[i])) } })
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PlanNumber("Age", p.profile.age.toDouble(), Modifier.weight(1f)) { v -> vm.updatePlan { it.copy(profile = it.profile.copy(age = v.toInt())) } }
                     PlanNumber("Height", p.profile.heightCm.toDouble(), Modifier.weight(1f), "cm") { v -> vm.updatePlan { it.copy(profile = it.profile.copy(heightCm = v.toInt())) } }
@@ -213,8 +225,27 @@ private fun PlanList(vm: AppViewModel, onEdit: (String) -> Unit) {
             }
         }
         item {
+            val key by vm.apiKey.collectAsStateWithLifecycle()
+            var confirmClear by remember { mutableStateOf(false) }
+            AppCard(title = "AI coach", icon = Icons.Rounded.AutoAwesome, accent = a.aurora[2]) {
+                Text(if (key.isBlank()) "Off. Add your Anthropic API key in Coach → Ask AI." else "On · key ending …${key.takeLast(4)}",
+                    style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(10.dp))
+                Text("Model", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                val models = listOf("claude-opus-5-5", "claude-sonnet-5-5")
+                Segmented(listOf("Opus 5.5 · best", "Sonnet 5.5 · cheaper"), models.indexOf(data.aiModel).coerceAtLeast(0), { vm.setAiModel(models[it]) })
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { confirmClear = true }, Modifier.weight(1f), enabled = data.chat.isNotEmpty()) { Text("Clear chat") }
+                    OutlinedButton(onClick = { vm.setApiKey("") }, Modifier.weight(1f), enabled = key.isNotBlank()) { Text("Remove key") }
+                }
+            }
+            if (confirmClear) ConfirmDialog("Clear the coach conversation?", confirm = "Clear", onConfirm = { vm.clearChat(); confirmClear = false }, onDismiss = { confirmClear = false })
+        }
+        item {
             AppCard(title = "Your data", icon = Icons.Rounded.Lock, accent = MaterialTheme.colorScheme.onSurfaceVariant) {
-                Text("Everything is stored only on this phone — the app has no internet access and is excluded from cloud backup. Export a backup file before you switch phones.",
+                Text("Everything is stored only on this phone and excluded from cloud backup. The app only goes online when you message the AI coach. Export a backup file before you switch phones (your API key and photos are not included).",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

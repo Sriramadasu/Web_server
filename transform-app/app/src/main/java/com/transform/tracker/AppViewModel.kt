@@ -11,6 +11,11 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.net.Uri
+import com.transform.tracker.ai.AiCoach
+import com.transform.tracker.ai.PhotoStore
+import com.transform.tracker.coach.Insight
+import com.transform.tracker.coach.InsightAction
 import com.transform.tracker.data.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -23,6 +28,16 @@ data class RestTimer(val totalMs: Long, val remainingMs: Long, val label: String
 @OptIn(FlowPreview::class)
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = Repository(app)
+    val photos = PhotoStore(app)
+    private val prefs = app.getSharedPreferences("secrets", Context.MODE_PRIVATE)
+
+    /** The user's own Anthropic API key. Kept in private prefs; never exported or backed up. */
+    private val _apiKey = MutableStateFlow(prefs.getString("anthropic_key", "") ?: "")
+    val apiKey: StateFlow<String> = _apiKey.asStateFlow()
+    private val _aiBusy = MutableStateFlow(false)
+    val aiBusy: StateFlow<Boolean> = _aiBusy.asStateFlow()
+    /** Test hook: point the AI client at a local fake server. */
+    var aiBaseUrl: String? = null
     private val _data = MutableStateFlow(repo.load())
     val data: StateFlow<AppData> = _data.asStateFlow()
 
@@ -154,4 +169,81 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- backup ----------
     fun exportJson(): String = repo.export(_data.value)
     fun importJson(text: String): Boolean = runCatching { val d = repo.import(text); _data.value = d; repo.save(d); _epoch.value++ }.isSuccess
+
+    // ---------- coach ----------
+    fun setApiKey(key: String) {
+        val k = key.trim()
+        prefs.edit().putString("anthropic_key", k).apply()
+        _apiKey.value = k
+    }
+
+    fun setAiModel(model: String) = update { it.copy(aiModel = model) }
+    fun clearChat() = update { it.copy(chat = emptyList()) }
+    fun completeOnboarding(name: String, goal: String, diet: String) = update {
+        it.copy(onboarded = true, plan = it.plan.copy(profile = it.plan.profile.copy(name = name.trim(), goal = goal, diet = diet)))
+    }
+
+    /** Applies a validated plan change. Returns false if the value was out of the safe range. */
+    fun applySuggestion(s: PlanSuggestion): Boolean {
+        val updated = PlanFields.apply(_data.value.plan, s.field, s.value) ?: return false
+        update { d ->
+            d.copy(plan = updated, chat = d.chat.map { m ->
+                m.copy(suggestions = m.suggestions.map { if (it.id == s.id) it.copy(applied = true) else it })
+            })
+        }
+        return true
+    }
+
+    fun applyInsight(i: Insight): Boolean {
+        val a = i.action as? InsightAction.Apply ?: return false
+        val ok = applySuggestion(a.suggestion)
+        if (ok) update { it.copy(appliedInsights = it.appliedInsights + i.id) }
+        return ok
+    }
+
+    fun dismissInsight(i: Insight) = update { it.copy(appliedInsights = it.appliedInsights + i.id) }
+
+    fun addPhoto(uri: Uri, kind: String, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val entry = PhotoEntry(date = LocalDate.now().toString(), kind = kind)
+            val ok = withContext(Dispatchers.IO) { photos.import(uri, entry.id) }
+            if (ok) update { it.copy(photos = it.photos + entry) }
+            onDone(ok)
+        }
+    }
+
+    fun deletePhoto(id: String) {
+        photos.delete(id)
+        update { it.copy(photos = it.photos.filterNot { p -> p.id == id }) }
+    }
+
+    fun sendChat(text: String, photoIds: List<String> = emptyList()) {
+        val key = _apiKey.value
+        if (text.isBlank() || key.isBlank() || _aiBusy.value) return
+        update { it.copy(chat = it.chat + ChatMessage(role = "user", text = text.trim(), photoIds = photoIds)) }
+        _aiBusy.value = true
+        viewModelScope.launch {
+            val d = _data.value
+            val reply = withContext(Dispatchers.IO) {
+                runCatching {
+                    AiCoach(key, d.aiModel, aiBaseUrl).ask(AiCoach.system(d), d.chat) { photos.bytes(it) }
+                }
+            }
+            reply.onSuccess { r ->
+                update { it.copy(chat = it.chat + ChatMessage(role = "assistant", text = r.text, suggestions = r.suggestions)) }
+            }.onFailure { e ->
+                update { it.copy(chat = it.chat + ChatMessage(role = "assistant", text = e.message ?: "Something went wrong.", error = true)) }
+            }
+            _aiBusy.value = false
+        }
+    }
+
+    fun analyzePhoto(id: String) {
+        val p = _data.value.photos.firstOrNull { it.id == id } ?: return
+        val ask = if (p.kind == "face")
+            "Here's my face photo from ${p.date}. Review my skin against my routine and suggest changes to my morning/night skin care, sleep or water if needed."
+        else
+            "Here's my body progress photo from ${p.date}. Given my goal, weight trend and lifts, how am I doing? Suggest any changes to calories, protein or training."
+        sendChat(ask, listOf(id))
+    }
 }

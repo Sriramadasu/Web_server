@@ -40,7 +40,7 @@ fun MoneyScreen(vm: AppViewModel) {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { ScreenTitle("Money") }
+        item { ScreenTitle("Wallet") }
         item { Segmented(listOf("Emergency fund", "Spending"), section, { section = it }) }
         if (section == 0) {
             item { FundHero(data) }
@@ -174,8 +174,7 @@ private fun FundHero(data: AppData) {
 
 @Composable
 private fun LedgerRow(amount: String, label: String, date: String, color: androidx.compose.ui.graphics.Color, onDelete: () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+    GlassPanel(shape = MaterialTheme.shapes.medium) {
         Row(Modifier.padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)

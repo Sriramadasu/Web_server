@@ -34,7 +34,10 @@ class ScreenshotTest {
         rule.waitForIdle()
         val v = rule.activity.window.decorView
         val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-        v.draw(android.graphics.Canvas(bmp))
+        var result = -1
+        android.view.PixelCopy.request(rule.activity.window, bmp, { result = it }, android.os.Handler(android.os.Looper.getMainLooper()))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        check(result == android.view.PixelCopy.SUCCESS) { "PixelCopy failed: $result" }
         File(outDir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
@@ -82,7 +85,8 @@ class ScreenshotTest {
                     Expense(date = today.withDayOfMonth(1).toString(), amount = 850.0, category = "Eating out", note = "Biryani"),
                     Expense(date = today.withDayOfMonth(1).toString(), amount = 1299.0, category = "Health & fitness", note = "Whey"),
                 ),
-                plan = p.copy(monthlySpendBudget = 25000.0),
+                plan = p.copy(monthlySpendBudget = 25000.0, profile = p.profile.copy(name = "Prasanth")),
+                onboarded = true,
             )
         }
     }
@@ -90,26 +94,30 @@ class ScreenshotTest {
     private fun launch(dark: Boolean): AppViewModel {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext())
         seeded(vm)
-        rule.setContent { TransformTheme(dark) { AppRoot(vm) } }
+        rule.setContent { TransformTheme(dark) { AppRoot(vm, showIntro = false, animateBackground = false) } }
         return vm
     }
 
     private fun tab(name: String) { rule.onNode(isSelectable() and hasText(name)).performClick(); rule.waitForIdle() }
-    private fun scrollTo(m: SemanticsMatcher) { rule.onNode(hasScrollToIndexAction()).performScrollToNode(m); rule.waitForIdle() }
+    private val vertical = SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange) and hasScrollToIndexAction()
+    private fun scrollTo(m: SemanticsMatcher) { rule.onAllNodes(vertical).onLast().performScrollToNode(m); rule.waitForIdle() }
 
     private fun tour(prefix: String) {
         shot("${prefix}_1_today")
-        tab("Meals")
-        shot("${prefix}_3_meals")
+        tab("Fuel")
+        shot("${prefix}_3_fuel")
+        tab("Coach")
+        shot("${prefix}_3b_coach")
         tab("Progress")
         shot("${prefix}_4_progress")
-        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(4)
+        rule.onAllNodes(vertical).onLast().performScrollToIndex(4)
         shot("${prefix}_5_progress_charts")
-        tab("Money")
-        shot("${prefix}_6_money")
+        tab("Wallet")
+        shot("${prefix}_6_wallet")
         rule.onNodeWithText("Spending").performClick()
         shot("${prefix}_7_spending")
-        tab("Plan")
+        tab("Today")
+        rule.onNodeWithContentDescription("Your plan and settings").performClick()
         shot("${prefix}_8_plan")
     }
 
@@ -122,7 +130,8 @@ class ScreenshotTest {
         val w = vm.data.value.workoutFor(LocalDate.now())
         if (w == null) return // Sunday: rest day
         val ex = w.exercises.first()
-        rule.onNodeWithContentDescription("${ex.name} set 3").performClick()
+        scrollTo(hasContentDescription("${ex.name} set 3"))
+        rule.onNodeWithContentDescription("${ex.name} set 3").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         rule.mainClock.advanceTimeBy(600)
         assertNotNull(vm.timer.value)
         assertEquals(3, vm.data.value.log(LocalDate.now()).sets[ex.id])
@@ -141,17 +150,63 @@ class ScreenshotTest {
         scrollTo(hasText(step.text)); rule.onNodeWithText(step.text).performClick()
         assertTrue(step.id in vm.data.value.log(today).skinPm)
 
-        tab("Meals")
-        rule.onNodeWithText("Log meal", useUnmergedTree = true).performClick()
+        tab("Fuel")
+        rule.onNodeWithText("Log a meal").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Soya chunks 50 g", substring = true).performClick()
         assertEquals(3, vm.data.value.log(today).meals.size)
         shot("light_9_add_meal_sheet")
     }
 
+    @Test fun introAndOnboarding() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext())
+        rule.setContent { TransformTheme(true) { AppRoot(vm, showIntro = true, animateBackground = false) } }
+        rule.mainClock.advanceTimeBy(700)
+        shot("dark_0_intro")
+        rule.mainClock.advanceTimeBy(4000)
+        rule.waitForIdle()
+        rule.onNodeWithText("What should your coach call you?").performTextInput("Prasanth")
+        shot("dark_0b_onboarding")
+        rule.onNodeWithText("Continue").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Lean bulk").performClick()
+        rule.onNodeWithText("Continue").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Eggetarian").performClick()
+        rule.onNodeWithText("Start ascending").performClick()
+        rule.waitForIdle()
+        val p = vm.data.value.plan.profile
+        assertEquals("Prasanth", p.name); assertEquals("lean_bulk", p.goal); assertEquals("egg", p.diet)
+        assertTrue(vm.data.value.onboarded)
+    }
+
+    @Test fun recipeOpensAndLogs() {
+        val vm = launch(false)
+        tab("Fuel")
+        val r = com.transform.tracker.coach.Recipes.all.first { it.name == "Soya chunk curry + rice" }
+        scrollTo(hasText(r.name))
+        rule.onAllNodesWithText(r.name)[0].performClick()
+        rule.waitForIdle()
+        shot("light_11_recipe_detail")
+        scrollTo(hasText("Log this meal"))
+        rule.onNodeWithText("Log this meal").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        assertTrue(vm.data.value.log(LocalDate.now()).meals.any { it.name == r.name })
+    }
+
+    @Test fun coachChatWithoutKeyShowsSetup() {
+        launch(true)
+        tab("Coach")
+        shot("dark_12_coach_insights")
+        rule.onNodeWithText("Ask AI").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Turn on your AI coach").assertExists()
+        shot("dark_13_ai_setup")
+    }
+
     @Test fun editingPlanPersists() {
         val vm = launch(false)
-        tab("Plan")
+        rule.onNodeWithContentDescription("Your plan and settings").performClick()
+        rule.waitForIdle()
         rule.onNodeWithText("Dark").performClick()
         assertEquals("dark", vm.data.value.theme)
         val row = hasText("Push A") and hasText("strength", substring = true)

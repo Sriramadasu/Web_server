@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -29,6 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Scales down slightly while pressed — gives every tappable surface a springy feel. */
@@ -54,26 +58,20 @@ fun AppCard(
     trailing: @Composable (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
+    Box(modifier.fillMaxWidth().glass(MaterialTheme.shapes.large)) {
         Column(
             Modifier
                 .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
-                .padding(16.dp)
+                .padding(18.dp)
         ) {
             if (title != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (icon != null) {
                         Box(
-                            Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(accent.copy(alpha = 0.15f)),
+                            Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
+                                .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.30f), accent.copy(alpha = 0.10f)))),
                             contentAlignment = Alignment.Center
-                        ) { Icon(icon, null, tint = accent, modifier = Modifier.size(18.dp)) }
+                        ) { Icon(icon, null, tint = accent, modifier = Modifier.size(19.dp)) }
                         Spacer(Modifier.width(10.dp))
                     }
                     Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -93,8 +91,9 @@ fun RingProgress(
     modifier: Modifier = Modifier,
     size: Dp = 120.dp,
     stroke: Dp = 12.dp,
-    track: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    track: Color = com.transform.tracker.ui.theme.LocalGlass.current.tile.copy(alpha = 0.12f),
     animated: Boolean = true,
+    glow: Boolean = true,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val anim by animateFloatAsState(progress.coerceIn(0f, 1f), tween(900, easing = FastOutSlowInEasing), label = "ring")
@@ -106,7 +105,10 @@ fun RingProgress(
             val arcSize = androidx.compose.ui.geometry.Size(this.size.width - sw, this.size.height - sw)
             val tl = androidx.compose.ui.geometry.Offset(inset, inset)
             drawArc(track, 0f, 360f, false, tl, arcSize, style = Stroke(sw))
-            if (p > 0f) drawArc(color, -90f, 360f * p, false, tl, arcSize, style = Stroke(sw, cap = StrokeCap.Round))
+            if (p > 0f) {
+                if (glow) drawArc(color.copy(alpha = 0.22f), -90f, 360f * p, false, tl, arcSize, style = Stroke(sw * 1.9f, cap = StrokeCap.Round))
+                drawArc(Brush.sweepGradient(listOf(color.copy(alpha = 0.75f), color, color)), -90f, 360f * p, false, tl, arcSize, style = Stroke(sw, cap = StrokeCap.Round))
+            }
         }
         content()
     }
@@ -117,9 +119,10 @@ fun LinearBar(progress: Float, color: Color, modifier: Modifier = Modifier, heig
     val p by animateFloatAsState(progress.coerceIn(0f, 1f), tween(800, easing = FastOutSlowInEasing), label = "bar")
     Box(
         modifier.fillMaxWidth().height(height).clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .background(com.transform.tracker.ui.theme.LocalGlass.current.tile.copy(alpha = 0.10f))
     ) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(p).clip(CircleShape).background(color))
+        Box(Modifier.fillMaxHeight().fillMaxWidth(p).clip(CircleShape)
+            .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.7f), color))))
     }
 }
 
@@ -171,7 +174,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, action: @Composabl
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier = Modifier, sub: String? = null, color: Color = MaterialTheme.colorScheme.onSurface) {
     Column(
-        modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)
+        modifier.clip(MaterialTheme.shapes.medium).background(com.transform.tracker.ui.theme.LocalGlass.current.tile).padding(12.dp)
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))
@@ -225,19 +228,19 @@ fun TextFieldBox(value: String, onValue: (String) -> Unit, label: String, modifi
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     BoxWithConstraints(
-        modifier.fillMaxWidth().height(44.dp).clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(4.dp)
+        modifier.fillMaxWidth().height(46.dp).glass(CircleShape).padding(4.dp)
     ) {
         val w = maxWidth / options.size
         val x by animateDpAsState(w * selected, spring(dampingRatio = 0.75f, stiffness = 500f), label = "seg")
         Box(
             Modifier.offset(x = x).width(w).fillMaxHeight().clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .background(Brush.horizontalGradient(listOf(com.transform.tracker.ui.theme.LocalAccents.current.aurora[0].copy(alpha = 0.9f),
+                    com.transform.tracker.ui.theme.LocalAccents.current.aurora[1].copy(alpha = 0.9f))))
         )
         Row(Modifier.fillMaxSize()) {
             options.forEachIndexed { i, o ->
                 val c by animateColorAsState(
-                    if (i == selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (i == selected) Color(0xFF04211B) else MaterialTheme.colorScheme.onSurfaceVariant,
                     label = "segc"
                 )
                 Box(
@@ -252,9 +255,9 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
 @Composable
 fun Stepper(onMinus: () -> Unit, onPlus: () -> Unit, content: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalIconButton(onClick = onMinus) { Icon(Icons.Rounded.Remove, "Less") }
+        GlassIconButton(Icons.Rounded.Remove, "Less", onMinus)
         Box(Modifier.widthIn(min = 56.dp), contentAlignment = Alignment.Center) { content() }
-        FilledTonalIconButton(onClick = onPlus) { Icon(Icons.Rounded.Add, "More") }
+        GlassIconButton(Icons.Rounded.Add, "More", onPlus)
     }
 }
 
@@ -280,3 +283,14 @@ fun Pill(text: String, color: Color, icon: ImageVector? = null) {
 
 fun String.toDoubleOrZero() = toDoubleOrNull() ?: 0.0
 fun String.toIntOrZero() = toIntOrNull() ?: 0
+
+@Composable
+fun GlassIconButton(icon: ImageVector, description: String, onClick: () -> Unit, size: Dp = 42.dp, tint: Color = MaterialTheme.colorScheme.onSurface) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(size).pressScale(interaction, 0.88f).glass(CircleShape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .semantics { contentDescription = description; role = androidx.compose.ui.semantics.Role.Button },
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.5f)) }
+}

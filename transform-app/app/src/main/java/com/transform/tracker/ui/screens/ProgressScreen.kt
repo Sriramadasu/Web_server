@@ -103,10 +103,9 @@ fun ProgressScreen(vm: AppViewModel) {
         }
         if (checkIns.isNotEmpty()) item { SectionTitle("History") }
         items(checkIns.reversed(), key = { it.id }) { ci ->
-            Surface(
-                shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.animateItem().fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { sheetFor = ci; showSheet = true }
+            GlassPanel(
+                Modifier.animateItem().fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { sheetFor = ci; showSheet = true },
+                shape = MaterialTheme.shapes.medium,
             ) {
                 Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

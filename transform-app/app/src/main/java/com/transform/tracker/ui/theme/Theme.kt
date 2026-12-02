@@ -7,9 +7,25 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.transform.tracker.R
+
+val Sora = FontFamily(
+    Font(R.font.sora_semibold, FontWeight.SemiBold),
+    Font(R.font.sora_bold, FontWeight.Bold),
+    Font(R.font.sora_extrabold, FontWeight.ExtraBold),
+)
+val Manrope = FontFamily(
+    Font(R.font.manrope_regular, FontWeight.Normal),
+    Font(R.font.manrope_medium, FontWeight.Medium),
+    Font(R.font.manrope_semibold, FontWeight.SemiBold),
+    Font(R.font.manrope_bold, FontWeight.Bold),
+    Font(R.font.manrope_extrabold, FontWeight.ExtraBold),
+)
 
 data class Accents(
     val workout: Color,
@@ -21,59 +37,89 @@ data class Accents(
     val money: Color,
     val streak: Color,
     val danger: Color,
+    /** Brand aurora: teal → cyan → violet → amber */
+    val aurora: List<Color>,
 )
 
+/** Glass material tokens: fill gradient, edge highlight, inner tile, base backdrop. */
+data class Glass(
+    val fillTop: Color,
+    val fillBottom: Color,
+    val edgeLight: Color,
+    val edgeDark: Color,
+    val tile: Color,
+    val base: List<Color>,
+    val blobAlpha: Float,
+    val dark: Boolean,
+)
+
+private val Aurora = listOf(Color(0xFF2EE6B6), Color(0xFF38BDF8), Color(0xFF8B5CF6), Color(0xFFFFB25B))
+
 private val LightAccents = Accents(
-    workout = Color(0xFF0F7B6C), food = Color(0xFFE8590C), protein = Color(0xFF5B51E0),
-    skin = Color(0xFFD6336C), water = Color(0xFF1C7ED6), sleep = Color(0xFF7048E8),
-    money = Color(0xFF2B8A3E), streak = Color(0xFFF76707), danger = Color(0xFFE03131),
+    workout = Color(0xFF0E9F84), food = Color(0xFFF0711A), protein = Color(0xFF6A5AE0),
+    skin = Color(0xFFE0457B), water = Color(0xFF1E88E5), sleep = Color(0xFF7C4DFF),
+    money = Color(0xFF16A34A), streak = Color(0xFFFF7A1A), danger = Color(0xFFE5484D), aurora = Aurora,
 )
 private val DarkAccents = Accents(
-    workout = Color(0xFF4FD1B5), food = Color(0xFFFF922B), protein = Color(0xFF9D97FF),
-    skin = Color(0xFFF783AC), water = Color(0xFF4DABF7), sleep = Color(0xFFB197FC),
-    money = Color(0xFF69DB7C), streak = Color(0xFFFF922B), danger = Color(0xFFFF6B6B),
+    workout = Color(0xFF3EF0C4), food = Color(0xFFFFA24D), protein = Color(0xFFA99BFF),
+    skin = Color(0xFFFF8FB8), water = Color(0xFF5CC8FF), sleep = Color(0xFFC0A6FF),
+    money = Color(0xFF6CF0A0), streak = Color(0xFFFFA24D), danger = Color(0xFFFF6B6B), aurora = Aurora,
+)
+
+private val LightGlass = Glass(
+    fillTop = Color.White.copy(alpha = 0.78f), fillBottom = Color.White.copy(alpha = 0.52f),
+    edgeLight = Color.White.copy(alpha = 0.95f), edgeDark = Color(0xFF0B3B33).copy(alpha = 0.08f),
+    tile = Color(0xFF0B3B33).copy(alpha = 0.045f),
+    base = listOf(Color(0xFFEAF4F1), Color(0xFFF3EFF9), Color(0xFFFBF1E6)), blobAlpha = 0.55f, dark = false,
+)
+private val DarkGlass = Glass(
+    fillTop = Color.White.copy(alpha = 0.10f), fillBottom = Color.White.copy(alpha = 0.035f),
+    edgeLight = Color.White.copy(alpha = 0.28f), edgeDark = Color.White.copy(alpha = 0.04f),
+    tile = Color.White.copy(alpha = 0.06f),
+    base = listOf(Color(0xFF05080B), Color(0xFF080B16), Color(0xFF0A0710)), blobAlpha = 0.42f, dark = true,
 )
 
 val LocalAccents = staticCompositionLocalOf { LightAccents }
+val LocalGlass = staticCompositionLocalOf { LightGlass }
 
 private val LightScheme = lightColorScheme(
-    primary = Color(0xFF0F7B6C), onPrimary = Color.White,
-    primaryContainer = Color(0xFFC3EFE5), onPrimaryContainer = Color(0xFF00201B),
-    secondary = Color(0xFFE8590C), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD3EEE7), onSecondaryContainer = Color(0xFF00201B),
-    tertiary = Color(0xFF5B51E0),
-    background = Color(0xFFF4F6F4), onBackground = Color(0xFF151917),
-    surface = Color(0xFFF4F6F4), onSurface = Color(0xFF151917),
+    primary = Color(0xFF0E9F84), onPrimary = Color.White,
+    primaryContainer = Color(0xFFCDF5EA), onPrimaryContainer = Color(0xFF00241D),
+    secondary = Color(0xFF6A5AE0), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFDDF3EE), onSecondaryContainer = Color(0xFF00241D),
+    tertiary = Color(0xFFF0711A),
+    background = Color(0xFFF1F5F3), onBackground = Color(0xFF0E1513),
+    surface = Color(0xFFF7FAF9), onSurface = Color(0xFF0E1513),
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xFFEDF0EE),
-    surfaceContainerHigh = Color(0xFFE6EAE8),
-    surfaceContainerHighest = Color(0xFFDFE4E1),
-    surfaceVariant = Color(0xFFE3E8E5), onSurfaceVariant = Color(0xFF59615D),
-    outline = Color(0xFFB9C1BD), outlineVariant = Color(0xFFDDE2DF),
-    error = Color(0xFFE03131),
+    surfaceContainerLow = Color(0xFFF7FAF9),
+    surfaceContainer = Color(0xFFEFF3F1),
+    surfaceContainerHigh = Color(0xFFE7ECEA),
+    surfaceContainerHighest = Color(0xFFDDE4E1),
+    surfaceVariant = Color(0xFFE2E9E6), onSurfaceVariant = Color(0xFF55605C),
+    outline = Color(0xFFB3BEB9), outlineVariant = Color(0xFFD9E1DD),
+    error = Color(0xFFE5484D),
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFF4FD1B5), onPrimary = Color(0xFF00382F),
-    primaryContainer = Color(0xFF0D4A40), onPrimaryContainer = Color(0xFFB9F3E5),
-    secondary = Color(0xFFFF922B), onSecondary = Color(0xFF3A1A00),
-    secondaryContainer = Color(0xFF1F3B36), onSecondaryContainer = Color(0xFFB9F3E5),
-    tertiary = Color(0xFF9D97FF),
-    background = Color(0xFF0D100F), onBackground = Color(0xFFE4E8E6),
-    surface = Color(0xFF0D100F), onSurface = Color(0xFFE4E8E6),
-    surfaceContainerLowest = Color(0xFF0A0C0B),
-    surfaceContainerLow = Color(0xFF151918),
-    surfaceContainer = Color(0xFF1A1F1D),
-    surfaceContainerHigh = Color(0xFF222826),
-    surfaceContainerHighest = Color(0xFF2B322F),
-    surfaceVariant = Color(0xFF262C2A), onSurfaceVariant = Color(0xFFA3ADA8),
-    outline = Color(0xFF4F5854), outlineVariant = Color(0xFF2E3532),
+    primary = Color(0xFF3EF0C4), onPrimary = Color(0xFF00382D),
+    primaryContainer = Color(0xFF0B4A3E), onPrimaryContainer = Color(0xFFB8FBE8),
+    secondary = Color(0xFFA99BFF), onSecondary = Color(0xFF1C1250),
+    secondaryContainer = Color(0xFF173A34), onSecondaryContainer = Color(0xFFB8FBE8),
+    tertiary = Color(0xFFFFA24D),
+    background = Color(0xFF05080B), onBackground = Color(0xFFE8EEEC),
+    surface = Color(0xFF0C1114), onSurface = Color(0xFFE8EEEC),
+    surfaceContainerLowest = Color(0xFF070A0C),
+    surfaceContainerLow = Color(0xFF10161A),
+    surfaceContainer = Color(0xFF141B1F),
+    surfaceContainerHigh = Color(0xFF1B2328),
+    surfaceContainerHighest = Color(0xFF242E33),
+    surfaceVariant = Color(0xFF1E272B), onSurfaceVariant = Color(0xFF9DAAA6),
+    outline = Color(0xFF46524E), outlineVariant = Color(0xFF263033),
     error = Color(0xFFFF6B6B),
 )
 
 @Composable
-private fun animate(c: Color): Color = animateColorAsState(c, tween(450), label = "theme").value
+private fun animate(c: Color): Color = animateColorAsState(c, tween(500), label = "theme").value
 
 @Composable
 private fun ColorScheme.animated() = copy(
@@ -89,22 +135,36 @@ private fun ColorScheme.animated() = copy(
     outline = animate(outline), outlineVariant = animate(outlineVariant),
 )
 
-private val AppTypography = Typography().let { t ->
-    t.copy(
-        displaySmall = t.displaySmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold),
-        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+private fun typography(): Typography {
+    val t = Typography()
+    fun TextStyle.sora(w: FontWeight, ls: Float = -0.5f) = copy(fontFamily = Sora, fontWeight = w, letterSpacing = ls.sp)
+    fun TextStyle.man(w: FontWeight = FontWeight.Medium) = copy(fontFamily = Manrope, fontWeight = w)
+    return t.copy(
+        displayLarge = t.displayLarge.sora(FontWeight.ExtraBold, -1.5f),
+        displayMedium = t.displayMedium.sora(FontWeight.ExtraBold, -1.2f),
+        displaySmall = t.displaySmall.sora(FontWeight.Bold, -1f),
+        headlineLarge = t.headlineLarge.sora(FontWeight.Bold, -0.8f),
+        headlineMedium = t.headlineMedium.sora(FontWeight.Bold, -0.8f),
+        headlineSmall = t.headlineSmall.sora(FontWeight.Bold, -0.5f),
+        titleLarge = t.titleLarge.sora(FontWeight.SemiBold, -0.3f),
+        titleMedium = t.titleMedium.man(FontWeight.Bold),
+        titleSmall = t.titleSmall.man(FontWeight.Bold),
+        bodyLarge = t.bodyLarge.man(),
+        bodyMedium = t.bodyMedium.man(),
+        bodySmall = t.bodySmall.man(),
+        labelLarge = t.labelLarge.man(FontWeight.Bold),
+        labelMedium = t.labelMedium.man(FontWeight.SemiBold),
+        labelSmall = t.labelSmall.man(FontWeight.SemiBold),
     )
 }
 
+private val AppTypography = typography()
+
 private val AppShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(32.dp),
 )
 
 @Composable
@@ -116,9 +176,17 @@ fun TransformTheme(dark: Boolean, content: @Composable () -> Unit) {
         skin = animate(accents.skin), water = animate(accents.water), sleep = animate(accents.sleep),
         money = animate(accents.money), streak = animate(accents.streak),
     )
-    CompositionLocalProvider(LocalAccents provides a) {
-        MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes, content = content)
+    val g0 = if (dark) DarkGlass else LightGlass
+    val g = g0.copy(
+        fillTop = animate(g0.fillTop), fillBottom = animate(g0.fillBottom),
+        edgeLight = animate(g0.edgeLight), edgeDark = animate(g0.edgeDark), tile = animate(g0.tile),
+        base = g0.base.map { animate(it) },
+    )
+    CompositionLocalProvider(LocalAccents provides a, LocalGlass provides g) {
+        MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes) {
+            CompositionLocalProvider(LocalContentColor provides scheme.onBackground, content = content)
+        }
     }
 }
 
-val NumberStyle = TextStyle(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+val NumberStyle = TextStyle(fontFamily = Sora, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)

@@ -25,6 +25,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.transform.tracker.AppViewModel
+import com.transform.tracker.Nav
+import com.transform.tracker.Tab
+import com.transform.tracker.coach.*
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.Canvas
 import com.transform.tracker.RestTimer
 import com.transform.tracker.data.*
 import com.transform.tracker.ui.components.*
@@ -62,43 +67,232 @@ fun dayTitle(date: LocalDate, today: LocalDate = LocalDate.now()): String = when
 }
 
 @Composable
-fun TodayScreen(vm: AppViewModel, onOpenMeals: () -> Unit) {
+fun TodayScreen(vm: AppViewModel, nav: Nav) {
     val data by vm.data.collectAsStateWithLifecycle()
     val date by vm.date.collectAsStateWithLifecycle()
     val today = LocalDate.now()
     val log = data.log(date)
     val workout = data.workoutFor(date)
     var showMeal by remember { mutableStateOf(false) }
+    val insights = remember(data, date) { if (date == today) CoachEngine.insights(data, today).take(4) else emptyList() }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 130.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item {
-            val streak = data.currentStreak(today) { data.perfect(it) }
-            Header(date, today, streak)
+        item { Header(data, date, today, nav.openPlan) }
+        item { Box(Modifier.staggerIn(0)) { WeekStrip(data, date, today, vm::selectDate) } }
+        item { Box(Modifier.staggerIn(1)) { HeroCard(data, date, today, insights.firstOrNull()) } }
+        if (insights.isNotEmpty()) item {
+            Box(Modifier.staggerIn(2)) {
+                InsightCarousel(insights,
+                    onAction = { i ->
+                        when (val act = i.action) {
+                            is InsightAction.Apply -> {
+                                val ok = vm.applyInsight(i)
+                                android.widget.Toast.makeText(ctx, if (ok) "Plan updated: ${act.suggestion.title}" else "Couldn't apply that", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            InsightAction.OpenRecipes -> nav.go(Tab.FUEL)
+                            InsightAction.OpenCheckIn -> nav.go(Tab.PROGRESS)
+                            InsightAction.OpenPhotos -> nav.openCoachSection(2)
+                            null -> {}
+                        }
+                    },
+                    onSeeAll = { nav.openCoachSection(0) })
+            }
         }
-        item { WeekStrip(data, date, today, vm::selectDate) }
-        item { HabitRow(data, date) }
-        item { WorkoutCard(vm, data, date, workout, log) }
-        item { NutritionCard(data, log, onLog = { showMeal = true }, onOpenMeals = onOpenMeals) }
-        item { SkinCard(vm, data, date, log) }
-        item { WaterCard(vm, data, date, log) }
-        item { SleepCard(vm, data, date, log) }
+        item { Box(Modifier.staggerIn(3)) { WorkoutCard(vm, data, date, workout, log) } }
+        item { Box(Modifier.staggerIn(4)) { NutritionCard(data, log, onLog = { showMeal = true }, onOpenMeals = { nav.go(Tab.FUEL) }) } }
+        item { Box(Modifier.staggerIn(5)) { SkinCard(vm, data, date, log) } }
+        item { Box(Modifier.staggerIn(6)) { WaterCard(vm, data, date, log) } }
+        item { Box(Modifier.staggerIn(7)) { SleepCard(vm, data, date, log) } }
+        item { TipCard(CoachEngine.tipOfDay(date)) }
     }
     if (showMeal) AddMealSheet(vm, date) { showMeal = false }
 }
 
+fun greeting(t: java.time.LocalTime = java.time.LocalTime.now()) = when (t.hour) {
+    in 4..11 -> "Good morning"
+    in 12..16 -> "Good afternoon"
+    else -> "Good evening"
+}
+
 @Composable
-private fun Header(date: LocalDate, today: LocalDate, streak: Int) {
+private fun Header(data: AppData, date: LocalDate, today: LocalDate, onProfile: () -> Unit) {
+    val name = data.plan.profile.name.trim()
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(dayTitle(date, today), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            AnimatedContent(date, label = "date", transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) }) { d ->
-                Text(d.format(DateTimeFormatter.ofPattern("EEE, d MMMM")), style = MaterialTheme.typography.headlineMedium)
+            Text(greeting() + if (name.isNotEmpty()) ", $name" else "", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AnimatedContent(date, label = "date", transitionSpec = { (slideInVertically { it / 2 } + fadeIn(tween(220))) togetherWith fadeOut(tween(150)) }) { d ->
+                Text(if (d == today) "Today" else d.format(DateTimeFormatter.ofPattern("EEE, d MMM")), style = MaterialTheme.typography.displaySmall)
             }
         }
-        StreakBadge(streak)
+        val a = LocalAccents.current
+        Box(
+            Modifier.size(48.dp).clip(CircleShape)
+                .background(Brush.linearGradient(listOf(a.aurora[0], a.aurora[2])))
+                .bounceClick(onProfile)
+                .semantics { contentDescription = "Your plan and settings" },
+            contentAlignment = Alignment.Center
+        ) {
+            if (name.isNotEmpty()) Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = Color.White)
+            else Icon(Icons.Rounded.Person, null, tint = Color.White)
+        }
+    }
+}
+
+/** Segmented ring: one arc per habit, lit in that habit's colour when done. */
+@Composable
+private fun HabitRing(data: AppData, date: LocalDate, size: androidx.compose.ui.unit.Dp) {
+    val habits = Habit.entries
+    val colors = habits.map { it.color() }
+    val track = com.transform.tracker.ui.theme.LocalGlass.current.tile.copy(alpha = 0.14f)
+    val done = habits.map { data.habitDone(it, date) }
+    val anims = done.map { animateFloatAsState(if (it) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "seg").value }
+    Canvas(Modifier.size(size)) {
+        val sw = 13.dp.toPx()
+        val gap = 9f
+        val sweep = 360f / habits.size
+        val tl = androidx.compose.ui.geometry.Offset(sw, sw)
+        val sz = androidx.compose.ui.geometry.Size(this.size.width - sw * 2, this.size.height - sw * 2)
+        habits.indices.forEach { i ->
+            val start = -90f + i * sweep + gap / 2
+            drawArc(track, start, sweep - gap, false, tl, sz, style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            if (anims[i] > 0f) {
+                drawArc(colors[i].copy(alpha = 0.25f * anims[i]), start, (sweep - gap) * anims[i], false, tl, sz, style = androidx.compose.ui.graphics.drawscope.Stroke(sw * 2f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                drawArc(colors[i], start, (sweep - gap) * anims[i], false, tl, sz, style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroCard(data: AppData, date: LocalDate, today: LocalDate, top: Insight?) {
+    val score = Habit.entries.count { data.habitDone(it, date) }
+    val streak = data.currentStreak(today) { data.perfect(it) }
+    GlassPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(contentAlignment = Alignment.Center) {
+                    HabitRing(data, date, 132.dp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        AnimatedNumberText("$score/5", MaterialTheme.typography.headlineMedium)
+                        Text("habits", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    StreakBadge(streak)
+                    Spacer(Modifier.height(10.dp))
+                    Text(nextAction(data, date),                         style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            HabitRow(data, date)
+        }
+    }
+}
+
+/** The single most useful next step for the day. */
+private fun nextAction(data: AppData, date: LocalDate): String {
+    val l = data.log(date)
+    val p = data.plan
+    val w = data.workoutFor(date)
+    if (Habit.entries.all { data.habitDone(it, date) }) return "Perfect day. This is how transformations are built."
+    if (w != null && !l.workoutDone) {
+        val left = w.exercises.sumOf { maxOf(0, it.sets - (l.sets[it.id] ?: 0)) }
+        return "Next: ${w.name} — $left sets to go"
+    }
+    val proteinLeft = p.proteinTarget - l.protein()
+    if (proteinLeft > 0) return "Next: $proteinLeft g protein to go"
+    if (l.water < p.waterGlasses) return "Next: ${p.waterGlasses - l.water} more glasses of water"
+    if (!data.habitDone(Habit.SKIN, date)) return "Next: skin care routine"
+    return "Next: get ${trim1(p.sleepTargetH)} h of sleep tonight"
+}
+
+@Composable
+private fun InsightCarousel(items: List<Insight>, onAction: (Insight) -> Unit, onSeeAll: () -> Unit) {
+    Column {
+        SectionTitle("Coach for today") { TextButton(onClick = onSeeAll) { Text("See all") } }
+        val state = androidx.compose.foundation.lazy.rememberLazyListState()
+        androidx.compose.foundation.lazy.LazyRow(
+            state = state,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
+        ) {
+            items(items.size) { i -> InsightCard(items[i], Modifier.width(290.dp), onAction) }
+        }
+    }
+}
+
+@Composable
+fun InsightCard(i: Insight, modifier: Modifier = Modifier, onAction: (Insight) -> Unit, onDismiss: (() -> Unit)? = null) {
+    val c = i.kind.color()
+    GlassPanel(modifier, tint = c) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(30.dp).clip(CircleShape).background(c.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                    Icon(i.kind.icon(), null, tint = c, modifier = Modifier.size(17.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(i.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 2)
+                if (onDismiss != null) IconButton(onClick = onDismiss, Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, "Dismiss", Modifier.size(16.dp)) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(i.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4)
+            if (i.actionLabel != null) {
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier.clip(CircleShape).background(c.copy(alpha = 0.18f)).bounceClick { onAction(i) }.padding(horizontal = 14.dp, vertical = 8.dp)
+                ) { Text(i.actionLabel, style = MaterialTheme.typography.labelLarge, color = c) }
+            }
+        }
+    }
+}
+
+@Composable
+fun TipCard(t: Tip) {
+    val c = t.kind.color()
+    GlassPanel(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp)) {
+            Icon(Icons.Rounded.Lightbulb, null, tint = c)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("TIP OF THE DAY", style = MaterialTheme.typography.labelSmall, color = c)
+                Text(t.title, style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(2.dp))
+                Text(t.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+fun InsightKind.icon(): ImageVector = when (this) {
+    InsightKind.WORKOUT -> Icons.Rounded.FitnessCenter
+    InsightKind.FOOD -> Icons.Rounded.Restaurant
+    InsightKind.SKIN -> Icons.Rounded.Spa
+    InsightKind.WATER -> Icons.Rounded.WaterDrop
+    InsightKind.SLEEP -> Icons.Rounded.Bedtime
+    InsightKind.BODY -> Icons.Rounded.AccessibilityNew
+    InsightKind.MONEY -> Icons.Rounded.Savings
+    InsightKind.MINDSET -> Icons.Rounded.Psychology
+}
+
+@Composable
+fun InsightKind.color(): Color {
+    val a = LocalAccents.current
+    return when (this) {
+        InsightKind.WORKOUT -> a.workout
+        InsightKind.FOOD -> a.food
+        InsightKind.SKIN -> a.skin
+        InsightKind.WATER -> a.water
+        InsightKind.SLEEP -> a.sleep
+        InsightKind.BODY -> a.protein
+        InsightKind.MONEY -> a.money
+        InsightKind.MINDSET -> a.aurora[2]
     }
 }
 
@@ -153,7 +347,7 @@ private fun HabitRow(data: AppData, date: LocalDate) {
         Habit.entries.forEach { h ->
             val done = data.habitDone(h, date)
             val c = h.color()
-            val bg by animateColorAsState(if (done) c else MaterialTheme.colorScheme.surfaceContainerHigh, tween(300), label = "hb")
+            val bg by animateColorAsState(if (done) c else com.transform.tracker.ui.theme.LocalGlass.current.tile.copy(alpha = 0.12f), tween(300), label = "hb")
             val fg by animateColorAsState(if (done) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, tween(300), label = "hf")
             val s by animateFloatAsState(if (done) 1f else 0.92f, spring(dampingRatio = 0.4f, stiffness = 400f), label = "hs")
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
@@ -402,12 +596,7 @@ private fun SleepCard(vm: AppViewModel, data: AppData, date: LocalDate, log: Day
 fun RestTimerPanel(t: RestTimer, onAdd: (Int) -> Unit, onSkip: () -> Unit) {
     val a = LocalAccents.current
     val secs = ((t.remainingMs + 999) / 1000).toInt()
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(12.dp),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        shadowElevation = 12.dp,
-    ) {
+    GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 14.dp), shape = MaterialTheme.shapes.extraLarge, tint = a.workout, dense = true) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             RingProgress(t.remainingMs / t.totalMs.toFloat(), a.workout, size = 56.dp, stroke = 6.dp, animated = false) {
                 Icon(Icons.Rounded.Timer, null, tint = a.workout)

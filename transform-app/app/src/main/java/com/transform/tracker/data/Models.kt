@@ -33,6 +33,11 @@ data class MealTemplate(val id: String = newId(), val name: String, val kcal: In
 
 @Serializable
 data class Profile(
+    val name: String = "",
+    /** "recomp", "lean_bulk" or "cut" */
+    val goal: String = "recomp",
+    /** "veg", "egg" or "nonveg" */
+    val diet: String = "nonveg",
     val age: Int = 25,
     val sex: String = "Male",
     val heightCm: Int = 169,
@@ -106,6 +111,40 @@ data class Expense(
 )
 
 @Serializable
+data class PhotoEntry(
+    val id: String = newId(),
+    val date: String,
+    /** "face" or "body" */
+    val kind: String,
+    val note: String = "",
+)
+
+/** A concrete, optionally one-tap-applicable change proposed by the coach (offline or AI). */
+@Serializable
+data class PlanSuggestion(
+    val id: String = newId(),
+    val area: String,
+    val title: String,
+    val detail: String,
+    /** One of PlanFields, or null for advice only. */
+    val field: String? = null,
+    val value: String? = null,
+    val applied: Boolean = false,
+)
+
+@Serializable
+data class ChatMessage(
+    val id: String = newId(),
+    /** "user" or "assistant" */
+    val role: String,
+    val text: String,
+    val ts: Long = System.currentTimeMillis(),
+    val photoIds: List<String> = emptyList(),
+    val suggestions: List<PlanSuggestion> = emptyList(),
+    val error: Boolean = false,
+)
+
+@Serializable
 data class AppData(
     val version: Int = 1,
     val plan: Plan = Plan(),
@@ -115,4 +154,9 @@ data class AppData(
     val expenses: List<Expense> = emptyList(),
     /** "system", "light" or "dark" */
     val theme: String = "system",
+    val photos: List<PhotoEntry> = emptyList(),
+    val chat: List<ChatMessage> = emptyList(),
+    val appliedInsights: Set<String> = emptySet(),
+    val onboarded: Boolean = false,
+    val aiModel: String = "claude-opus-5-5",
 )
